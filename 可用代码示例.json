@@ -1,0 +1,170 @@
+{
+  "meta": {
+    "title": "STM32F103 可用代码示例（借鉴库）",
+    "purpose": "存放完整、可直接编译烧写的已验证代码。生成新代码时优先借鉴本文件，而不是仅参考索引描述。",
+    "priority": "最高。与 代码索引.json 或 问题记录.json 冲突时，一律以本文件的 code 字段为准",
+    "project": "watch_aht11 / demo0",
+    "chip": "STM32F103 (中容量 STM32F10X_MD)",
+    "library": "STM32 标准外设库 V3.5.1",
+    "toolchain": "Keil MDK ARMCC V5.06",
+    "created": "2026-12-05T18:23:30+08:00",
+    "updated": "2026-12-05T20:02:56+08:00",
+    "all_hardware_ok": true,
+    "usage": [
+      "1. 先读本文件，找到与目标功能最接近的示例，整段复制后只改引脚/参数。",
+      "2. 每个示例的 verified 字段为 true 表示已在实际板子上用逻辑分析仪确认过波形。",
+      "3. 示例代码里的注释标记了不可删除的关键语句（如关 JTAG、MOE、不要重复 GPIO_Init）。",
+      "4. 示例未覆盖的新引脚，先写最小验证代码实测通过后，再追加到本文件。"
+    ]
+  },
+  "conflict_policy": {
+    "order": ["可用代码示例.json", "代码索引.json", "问题记录.json"],
+    "rule": "索引里可能残留过期结论或错误条目，本文件中的完整代码均为实测通过版本，优先级最高。若索引描述的引脚与示例冲突，采用示例。"
+  },
+  "examples": [
+    {
+      "id": "EX-001",
+      "title": "TIM4 四路 PWM，1kHz 50%（PB6~PB9）",
+      "recommended": true,
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪，四路均 1.000ms 周期、500us 高电平",
+      "pins": ["PB6", "PB7", "PB8", "PB9"],
+      "remap": "none",
+      "need_moe": false,
+      "notes": "最省事的一组：不需要重映射、不需要关 JTAG、不需要 MOE。优先选它。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM4, ENABLE);\r\n\r\n\tg.GPIO_Pin   = GPIO_Pin_6 | GPIO_Pin_7 | GPIO_Pin_8 | GPIO_Pin_9;\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM4, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM4, &oc);\r\n\tTIM_OC2Init(TIM4, &oc);\r\n\tTIM_OC3Init(TIM4, &oc);\r\n\tTIM_OC4Init(TIM4, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM4, ENABLE);\r\n\tTIM_Cmd(TIM4, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-002",
+      "title": "TIM2 四路 PWM，1kHz 50%（PA0~PA3，默认映射）",
+      "recommended": true,
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪，四路均 1.000ms 周期、500us 高电平",
+      "pins": ["PA0", "PA1", "PA2", "PA3"],
+      "remap": "none（绝对不能打开 FullRemap/PatialRemap_TIM2，否则通道跑到 PA15/PB3/PB10/PB11）",
+      "need_moe": false,
+      "notes": "关键：PA0~PA3 只允许出现一次 GPIO_Init，且必须是 AF_PP。任何后续把它们配成 Out_PP 的语句都会把 PWM 顶掉。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_AFIO, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2, ENABLE);\r\n\r\n\t/* 只配一次，复用推挽 */\r\n\tg.GPIO_Pin   = GPIO_Pin_0 | GPIO_Pin_1 | GPIO_Pin_2 | GPIO_Pin_3;\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM2, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM2, &oc);\r\n\tTIM_OC2Init(TIM2, &oc);\r\n\tTIM_OC3Init(TIM2, &oc);\r\n\tTIM_OC4Init(TIM2, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM2, ENABLE);\r\n\tTIM_Cmd(TIM2, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-003",
+      "title": "TIM3 四路 PWM，1kHz 50%（PA6/PA7/PB0/PB1，默认映射）",
+      "recommended": true,
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪，四路均 1.000ms 周期、500us 高电平",
+      "pins": ["PA6", "PA7", "PB0", "PB1"],
+      "remap": "none（不能打开 PartialRemap_TIM3，否则 CH1/CH2 跑到 PB4/PB5）",
+      "need_moe": false,
+      "notes": "PA6/PA7 在 GPIOA、PB0/PB1 在 GPIOB，两组要分别 GPIO_Init，且都必须是 AF_PP。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_AFIO, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, ENABLE);\r\n\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_6 | GPIO_Pin_7;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_0 | GPIO_Pin_1;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM3, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM3, &oc);\r\n\tTIM_OC2Init(TIM3, &oc);\r\n\tTIM_OC3Init(TIM3, &oc);\r\n\tTIM_OC4Init(TIM3, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM3, ENABLE);\r\n\tTIM_Cmd(TIM3, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-004",
+      "title": "TIM2 + TIM3 八路 PWM，1kHz 50%（PA0~PA7、PB0/PB1）",
+      "recommended": true,
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪，八路均 1.000ms 周期、500us 高电平",
+      "pins": ["PA0", "PA1", "PA2", "PA3", "PA6", "PA7", "PB0", "PB1"],
+      "remap": "两组都不做重映射",
+      "need_moe": false,
+      "notes": "这是“八路都正常”那次实测的最终代码，可作为多路 PWM 模板。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nstatic void TIM_BaseConfig(TIM_TypeDef *TIMx)\r\n{\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIMx, &t);\r\n}\r\n\r\nstatic void TIM_OC4_Config(TIM_TypeDef *TIMx)\r\n{\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\r\n\tTIM_OC1Init(TIMx, &oc);\r\n\tTIM_OC2Init(TIMx, &oc);\r\n\tTIM_OC3Init(TIMx, &oc);\r\n\tTIM_OC4Init(TIMx, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIMx, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIMx, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIMx, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIMx, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIMx, ENABLE);\r\n\tTIM_Cmd(TIMx, ENABLE);\r\n}\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_AFIO, ENABLE);\r\n\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\r\n\t/* TIM2: PA0~PA3 */\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2, ENABLE);\r\n\tg.GPIO_Pin = GPIO_Pin_0 | GPIO_Pin_1 | GPIO_Pin_2 | GPIO_Pin_3;\r\n\tGPIO_Init(GPIOA, &g);\r\n\tTIM_BaseConfig(TIM2);\r\n\tTIM_OC4_Config(TIM2);\r\n\r\n\t/* TIM3: PA6/PA7 + PB0/PB1 */\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, ENABLE);\r\n\tg.GPIO_Pin = GPIO_Pin_6 | GPIO_Pin_7;\r\n\tGPIO_Init(GPIOA, &g);\r\n\tg.GPIO_Pin = GPIO_Pin_0 | GPIO_Pin_1;\r\n\tGPIO_Init(GPIOB, &g);\r\n\tTIM_BaseConfig(TIM3);\r\n\tTIM_OC4_Config(TIM3);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-005",
+      "title": "TIM1 单路 PWM，1kHz 50%（PA8，高级定时器）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪，1.000ms 周期，占空比随 CCR 变化正常",
+      "pins": ["PA8"],
+      "remap": "none",
+      "need_moe": true,
+      "notes": "必写 TIM_CtrlPWMOutputs(TIM1, ENABLE)，否则引脚无输出；TIM_RepetitionCounter 必须显式赋 0。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_TIM1, ENABLE);\r\n\r\n\tg.GPIO_Pin   = GPIO_Pin_8;\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler         = 72 - 1;\r\n\tt.TIM_Period            = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode       = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision     = TIM_CKD_DIV1;\r\n\tt.TIM_RepetitionCounter = 0;          /* 高级定时器必须显式赋值 */\r\n\tTIM_TimeBaseInit(TIM1, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM1, &oc);\r\n\tTIM_OC1PreloadConfig(TIM1, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM1, ENABLE);\r\n\tTIM_CtrlPWMOutputs(TIM1, ENABLE);     /* 关键：打开 MOE */\r\n\tTIM_Cmd(TIM1, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-006",
+      "title": "TIM2 完全重映射 PWM（PA15/PB3/PB10/PB11）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "PB3、PB10 实测 1kHz/50% 正常；PA15、PB11 未单独确认",
+      "pins": ["PA15", "PB3", "PB10", "PB11"],
+      "remap": "GPIO_FullRemap_TIM2 + GPIO_Remap_SWJ_JTAGDisable",
+      "need_moe": false,
+      "notes": "顺序不能颠倒：先关 JTAG，再做 TIM2 完全重映射，最后配 AF_PP。PA15、PB3 是 JTAG 脚，不做这一步会被调试口占用。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_AFIO, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2, ENABLE);\r\n\r\n\tGPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);   /* 必须先关 JTAG */\r\n\tGPIO_PinRemapConfig(GPIO_FullRemap_TIM2, ENABLE);          /* 通道重映射 */\r\n\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_15;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_3 | GPIO_Pin_10 | GPIO_Pin_11;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM2, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM2, &oc);\r\n\tTIM_OC2Init(TIM2, &oc);\r\n\tTIM_OC3Init(TIM2, &oc);\r\n\tTIM_OC4Init(TIM2, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM2, ENABLE);\r\n\tTIM_Cmd(TIM2, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-007",
+      "title": "TIM3 部分重映射 PWM（PB4/PB5，另 PB0/PB1 仍在映射内）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "PB4 实测 1kHz/50% 正常",
+      "pins": ["PB4", "PB5", "PB0", "PB1"],
+      "remap": "GPIO_PartialRemap_TIM3 + GPIO_Remap_SWJ_JTAGDisable",
+      "need_moe": false,
+      "notes": "部分重映射是整组生效：CH1→PB4、CH2→PB5、CH3→PB0、CH4→PB1。PB0/PB1 此时归定时器，不能再配成普通输出。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB | RCC_APB2Periph_AFIO, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM3, ENABLE);\r\n\r\n\tGPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);   /* PB4 是 NJTRST */\r\n\tGPIO_PinRemapConfig(GPIO_PartialRemap_TIM3, ENABLE);\r\n\r\n\tg.GPIO_Pin   = GPIO_Pin_4 | GPIO_Pin_5 | GPIO_Pin_0 | GPIO_Pin_1;\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM3, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM3, &oc);\r\n\tTIM_OC2Init(TIM3, &oc);\r\n\tTIM_OC3Init(TIM3, &oc);\r\n\tTIM_OC4Init(TIM3, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM3, ENABLE);\r\n\tTIM_Cmd(TIM3, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-008",
+      "title": "TIM4 四路呼吸灯（PB6~PB9）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "逻辑分析仪确认 1kHz 方波，占空比随时间连续变化",
+      "pins": ["PB6", "PB7", "PB8", "PB9"],
+      "remap": "none",
+      "need_moe": false,
+      "notes": "只改 CCR，ARR/PSC 不动，频率恒定不闪。想更快改 Delay_ms 参数，想更平滑改步长。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define PWM_PERIOD   1000\r\n\r\nstatic void Delay_ms(u32 ms)\r\n{\r\n\twhile (ms--)\r\n\t{\r\n\t\tfor (volatile u32 i = 0; i < 7200; i++);\r\n\t}\r\n}\r\n\r\nstatic void SetDuty(u16 duty)\r\n{\r\n\tTIM_SetCompare1(TIM4, duty);\r\n\tTIM_SetCompare2(TIM4, duty);\r\n\tTIM_SetCompare3(TIM4, duty);\r\n\tTIM_SetCompare4(TIM4, duty);\r\n}\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\tu16 duty;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM4, ENABLE);\r\n\r\n\tg.GPIO_Pin   = GPIO_Pin_6 | GPIO_Pin_7 | GPIO_Pin_8 | GPIO_Pin_9;\r\n\tg.GPIO_Mode  = GPIO_Mode_AF_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\tTIM_TimeBaseInit(TIM4, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = 0;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\tTIM_OC1Init(TIM4, &oc);\r\n\tTIM_OC2Init(TIM4, &oc);\r\n\tTIM_OC3Init(TIM4, &oc);\r\n\tTIM_OC4Init(TIM4, &oc);\r\n\r\n\tTIM_OC1PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC2PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\tTIM_OC4PreloadConfig(TIM4, TIM_OCPreload_Enable);\r\n\r\n\tTIM_ARRPreloadConfig(TIM4, ENABLE);\r\n\tTIM_Cmd(TIM4, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t\tfor (duty = 0; duty <= PWM_PERIOD; duty += 10)\r\n\t\t{\r\n\t\t\tSetDuty(duty);\r\n\t\t\tDelay_ms(15);\r\n\t\t}\r\n\r\n\t\tfor (duty = PWM_PERIOD; duty > 0; duty -= 10)\r\n\t\t{\r\n\t\t\tSetDuty(duty);\r\n\t\t\tDelay_ms(15);\r\n\t\t}\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-009",
+      "title": "GPIO 输出能力测试（PA0~PA7、PB0/PB1 交替高低，附 IDR 回读）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "实测十个脚均能正常反转",
+      "pins": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1"],
+      "remap": "none",
+      "need_moe": false,
+      "notes": "验证引脚是否被外部电路拽住的通用模板：dbg[] 里是 IDR 回读，若写到 1 而回读是 0，说明该脚被外部拉低。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n#define HIGH_A   (GPIO_Pin_0 | GPIO_Pin_2 | GPIO_Pin_4 | GPIO_Pin_6)\r\n#define LOW_A    (GPIO_Pin_1 | GPIO_Pin_3 | GPIO_Pin_5 | GPIO_Pin_7)\r\n#define ALL_A    (HIGH_A | LOW_A)\r\n\r\nvolatile unsigned int dbg[4];\r\n\r\nstatic void Delay_ms(u32 ms)\r\n{\r\n\twhile (ms--)\r\n\t{\r\n\t\tfor (volatile u32 i = 0; i < 7200; i++);\r\n\t}\r\n}\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB | RCC_APB2Periph_AFIO, ENABLE);\r\n\r\n\tg.GPIO_Mode  = GPIO_Mode_Out_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\r\n\tg.GPIO_Pin = ALL_A;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_0 | GPIO_Pin_1;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\tGPIO_SetBits(GPIOA, HIGH_A);\r\n\tGPIO_ResetBits(GPIOA, LOW_A);\r\n\tGPIO_SetBits(GPIOB, GPIO_Pin_0);\r\n\tGPIO_ResetBits(GPIOB, GPIO_Pin_1);\r\n\r\n\twhile (1)\r\n\t{\r\n\t\tDelay_ms(1000);\r\n\t\tdbg[0] = GPIOA->IDR;\r\n\t\tdbg[1] = GPIOB->IDR;\r\n\r\n\t\tGPIO_ResetBits(GPIOA, HIGH_A);\r\n\t\tGPIO_SetBits(GPIOA, LOW_A);\r\n\t\tGPIO_ResetBits(GPIOB, GPIO_Pin_0);\r\n\t\tGPIO_SetBits(GPIOB, GPIO_Pin_1);\r\n\r\n\t\tDelay_ms(1000);\r\n\t\tdbg[2] = GPIOA->IDR;\r\n\t\tdbg[3] = GPIOB->IDR;\r\n\r\n\t\tGPIO_SetBits(GPIOA, HIGH_A);\r\n\t\tGPIO_ResetBits(GPIOA, LOW_A);\r\n\t\tGPIO_SetBits(GPIOB, GPIO_Pin_0);\r\n\t\tGPIO_ResetBits(GPIOB, GPIO_Pin_1);\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-010",
+      "title": "GPIO 最小验证模板（单脚推挽输出，1Hz 翻转）",
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "同族模板，已在 PB9/PA3 等脚上验证",
+      "pins": ["PB9"],
+      "remap": "none",
+      "need_moe": false,
+      "notes": "拿到一个新引脚先用这段确认能翻转，再写复杂逻辑。把 PB9 换成目标脚即可；若目标脚是 PA15/PB3/PB4，需额外加关 JTAG。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\nstatic void Delay_ms(u32 ms)\r\n{\r\n\twhile (ms--)\r\n\t{\r\n\t\tfor (volatile u32 i = 0; i < 7200; i++);\r\n\t}\r\n}\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOB, ENABLE);\r\n\r\n\tg.GPIO_Pin   = GPIO_Pin_9;\r\n\tg.GPIO_Mode  = GPIO_Mode_Out_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\twhile (1)\r\n\t{\r\n\t\tGPIO_SetBits(GPIOB, GPIO_Pin_9);\r\n\t\tDelay_ms(500);\r\n\t\tGPIO_ResetBits(GPIOB, GPIO_Pin_9);\r\n\t\tDelay_ms(500);\r\n\t}\r\n}"
+    },
+    {
+      "id": "EX-011",
+      "title": "分组输出模板：每组一脚 PWM + 一脚恒低（PA0/PA1、PA2/PA3、PA6/PA7、PB0/PB1）",
+      "recommended": true,
+      "verified": true,
+      "verified_date": "2026-12-05",
+      "verified_by": "万用表实测 PA0/PA2/PA6/PB0 约 1.65V（1kHz 50%），PA1/PA3/PA7/PB1 约 0V，用户确认通过",
+      "pins": ["PA0", "PA1", "PA2", "PA3", "PA6", "PA7", "PB0", "PB1"],
+      "remap": "none",
+      "need_moe": false,
+      "notes": "这是用户实际要用的输出形态：八路分四组，每组一脚出 PWM、一脚恒定低电平。三条不能破的规则：①同一脚只 GPIO_Init 一次；②先配 Out_PP 并把恒低脚 ResetBits，再单独 GPIO_Init 把 PWM 脚配成 AF_PP；③定时器只初始化真正要出波形的通道（本例 TIM2/TIM3 都只开 OC1、OC3），同一组另一半对应的 OC2/OC4 绝对不要初始化，否则波形会打到本该恒低的脚上。",
+      "code": "#include \"stm32f10x.h\"\r\n\r\n/*\r\n * 八路输出，分四组，每组\"一脚 PWM + 一脚低电平\"\r\n *\r\n *   PA0 = TIM2_CH1  PWM 50%      PA1 = 低电平\r\n *   PA2 = TIM2_CH3  PWM 50%      PA3 = 低电平\r\n *   PA6 = TIM3_CH1  PWM 50%      PA7 = 低电平\r\n *   PB0 = TIM3_CH3  PWM 50%      PB1 = 低电平\r\n *\r\n * 依据：代码索引.json 中 PA0~PA3 / PA6 / PA7 / PB0 / PB1 均 pwm_verified=true，默认映射，无重映射\r\n *\r\n * 两个必须守住的点：\r\n *   RC-005：同一脚只 GPIO_Init 一次；PA1/PA3/PA7/PB1 只配 Out_PP，绝不再配 AF_PP\r\n *   同一组的 CH2 / CH4 一律不初始化（不调 TIM_OC2Init / TIM_OC4Init），\r\n *   否则定时器会把复用波形打到本该输出低电平的脚上\r\n *\r\n * 时钟：72MHz -> PSC=71 得 1MHz -> ARR=999 得 1kHz -> CCR=500 得 50%\r\n * 预期：PA0 / PA2 / PA6 / PB0 约 1.65V，PA1 / PA3 / PA7 / PB1 约 0V\r\n */\r\n\r\n#define PWM_PERIOD   1000\r\n#define PWM_DUTY     500      /* 50% */\r\n\r\nint main(void)\r\n{\r\n\tGPIO_InitTypeDef g;\r\n\tTIM_TimeBaseInitTypeDef t;\r\n\tTIM_OCInitTypeDef oc;\r\n\r\n\tRCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA | RCC_APB2Periph_GPIOB\r\n\t                       | RCC_APB2Periph_AFIO, ENABLE);\r\n\tRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2 | RCC_APB1Periph_TIM3, ENABLE);\r\n\r\n\t/* ---------- 第一步：先配四路\"低电平\"脚，普通推挽 + 拉低 ---------- */\r\n\tg.GPIO_Pin   = GPIO_Pin_1 | GPIO_Pin_3 | GPIO_Pin_7;\r\n\tg.GPIO_Mode  = GPIO_Mode_Out_PP;\r\n\tg.GPIO_Speed = GPIO_Speed_50MHz;\r\n\tGPIO_Init(GPIOA, &g);\r\n\tGPIO_ResetBits(GPIOA, GPIO_Pin_1 | GPIO_Pin_3 | GPIO_Pin_7);\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_1;\r\n\tGPIO_Init(GPIOB, &g);\r\n\tGPIO_ResetBits(GPIOB, GPIO_Pin_1);\r\n\r\n\t/* ---------- 第二步：再配四路\"PWM\"脚，复用推挽 ---------- */\r\n\tg.GPIO_Pin  = GPIO_Pin_0 | GPIO_Pin_2 | GPIO_Pin_6;\r\n\tg.GPIO_Mode = GPIO_Mode_AF_PP;\r\n\tGPIO_Init(GPIOA, &g);\r\n\r\n\tg.GPIO_Pin = GPIO_Pin_0;\r\n\tGPIO_Init(GPIOB, &g);\r\n\r\n\t/* ---------- TIM2：只开 CH1 / CH3 ---------- */\r\n\tTIM_TimeBaseStructInit(&t);\r\n\tt.TIM_Prescaler     = 72 - 1;\r\n\tt.TIM_Period        = PWM_PERIOD - 1;\r\n\tt.TIM_CounterMode   = TIM_CounterMode_Up;\r\n\tt.TIM_ClockDivision = TIM_CKD_DIV1;\r\n\r\n\tTIM_TimeBaseInit(TIM2, &t);\r\n\r\n\tTIM_OCStructInit(&oc);\r\n\toc.TIM_OCMode      = TIM_OCMode_PWM1;\r\n\toc.TIM_OutputState = TIM_OutputState_Enable;\r\n\toc.TIM_Pulse       = PWM_DUTY;\r\n\toc.TIM_OCPolarity  = TIM_OCPolarity_High;\r\n\r\n\tTIM_OC1Init(TIM2, &oc);\r\n\tTIM_OC3Init(TIM2, &oc);\r\n\tTIM_OC1PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM2, TIM_OCPreload_Enable);\r\n\tTIM_ARRPreloadConfig(TIM2, ENABLE);\r\n\tTIM_Cmd(TIM2, ENABLE);\r\n\r\n\t/* ---------- TIM3：同样只开 CH1 / CH3 ---------- */\r\n\tTIM_TimeBaseInit(TIM3, &t);\r\n\r\n\tTIM_OC1Init(TIM3, &oc);\r\n\tTIM_OC3Init(TIM3, &oc);\r\n\tTIM_OC1PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_OC3PreloadConfig(TIM3, TIM_OCPreload_Enable);\r\n\tTIM_ARRPreloadConfig(TIM3, ENABLE);\r\n\tTIM_Cmd(TIM3, ENABLE);\r\n\r\n\twhile (1)\r\n\t{\r\n\t}\r\n}"
+    }
+  ],
+  "forbidden_patterns": [
+    { "pattern": "对已配置为 GPIO_Mode_AF_PP 的引脚再次 GPIO_Init 成 GPIO_Mode_Out_PP", "reason": "会把 PWM 顶掉，引脚变成恒定电平（RC-005）" },
+    { "pattern": "在需要默认引脚的代码里调用 GPIO_FullRemap_TIM2 / GPIO_PartialRemap_TIM3", "reason": "通道会跑到别的脚上，默认脚测不到波形（RC-006）" },
+    { "pattern": "使用 GPIO_Remap_SWJ_Disable", "reason": "会连 SWD 一起关掉，ST-Link 无法再下载（RC-002）" },
+    { "pattern": "用未使用引脚的浮空读数判断引脚好坏", "reason": "高阻态读数无意义（RC-003）" },
+    { "pattern": "TIM1 未调用 TIM_CtrlPWMOutputs", "reason": "MOE 未置位，通道无输出（RC-007）" }
+  ]
+}

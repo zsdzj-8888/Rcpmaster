@@ -1,0 +1,26 @@
+
+#include "stm32f10x.h"                  // Device header
+
+int main()
+{
+	/** @bref 寄存器版点灯PA8
+	RCC->APB2ENR = 0x04;
+	GPIOA->CRH = 0x03;
+	GPIOA->ODR = 0x0000;
+	**/
+	
+	RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA,ENABLE);
+	GPIO_InitTypeDef GPIO_StructInit;
+	GPIO_StructInit.GPIO_Mode  = GPIO_Mode_Out_PP;
+	GPIO_StructInit.GPIO_Pin   = GPIO_Pin_8;
+	GPIO_StructInit.GPIO_Speed = GPIO_Speed_50MHz;
+	GPIO_Init(GPIOA,&GPIO_StructInit);
+	//GPIO_SetBits(GPIOA,GPIO_Pin_8);
+	GPIO_ResetBits(GPIOA,GPIO_Pin_8);
+	
+	while(1)
+	{
+
+	}
+
+}

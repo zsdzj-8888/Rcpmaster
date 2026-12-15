@@ -1,0 +1,111 @@
+{
+  "meta": {
+    "title": "STM32F103 代码生成索引",
+    "purpose": "写任何 PWM / GPIO 代码前必须先读本文件，只使用 pwm_verified=true 的引脚，并严格遵守 config_order",
+    "project": "watch_aht11 / demo0",
+    "chip": "STM32F103 (中容量)",
+    "library": "STM32 标准外设库 V3.5.1",
+    "record_file": "问题记录.json",
+    "reference_file": "可用代码示例.json",
+    "reference_priority": "最高：本索引可能残留过期或误加条目，凡与 可用代码示例.json 冲突，一律以示例文件中的完整代码为准",
+    "updated": "2026-12-05T20:02:56+08:00",
+    "latest_verified_example": "EX-011（分组输出：每组一脚 PWM + 一脚恒低，四组八路，2026-12-05 实测通过）",
+    "hardware_status": "硬件完好，所有故障均为软件配置问题，详见 RC-011",
+    "no_hardware_fault": true
+  },
+  "how_to_use": [
+    "1. 生成代码前先读本文件，确认目标引脚在 verified_pins 中且 pwm_verified=true。",
+    "2. 目标引脚若需要重映射，按 pin 条目的 remap 字段同时写好重映射语句，缺一不可。",
+    "3. 严格按 config_order 排列初始化顺序，禁止对已配成 AF_PP 的引脚再做 GPIO_Mode_Out_PP 的 GPIO_Init。",
+    "4. 若需求用到未验证引脚，先写最小验证代码（固定 50%、1kHz）确认可用，再写业务代码。",
+    "5. 遇到现象与寄存器不一致时，先查 RC-005（配置覆盖）和 RC-006（重映射），不要先怀疑硬件。",
+    "6. 需求是“一组里一脚 PWM、一脚恒低”时，直接用 EX-011 的分组写法，见 mixed_output_mode。"
+  ],
+  "config_order": [
+    "RCC_APB2PeriphClockCmd(GPIOx | AFIO, ENABLE)",
+    "GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE)   // 仅当用到 PA15/PB3/PB4",
+    "GPIO_PinRemapConfig(GPIO_FullRemap_TIMx 或 GPIO_PartialRemap_TIMx, ENABLE)   // 仅当用到重映射引脚",
+    "GPIO_Init(引脚, GPIO_Mode_AF_PP, GPIO_Speed_50MHz)",
+    "RCC_APB1PeriphClockCmd / RCC_APB2PeriphClockCmd(定时器时钟, ENABLE)",
+    "TIM_TimeBaseInit（PSC/ARR）",
+    "TIM_OCxInit（PWM1 模式 + CCR）",
+    "TIM_OCxPreloadConfig + TIM_ARRPreloadConfig",
+    "TIM_CtrlPWMOutputs(TIM1, ENABLE)   // 仅 TIM1/TIM8 高级定时器需要",
+    "TIM_Cmd(TIMx, ENABLE)",
+    "此后不要再对该引脚调用任何 GPIO_Init / GPIO_SetBits / GPIO_ResetBits"
+  ],
+  "mixed_output_mode": {
+    "desc": "分组输出：同一组里一脚出 PWM、另一脚保持低电平（用户实际使用的输出形态，2026-12-05 实测通过，见 EX-011）",
+    "groups": [
+      { "pwm_pin": "PA0", "low_pin": "PA1", "timer": "TIM2", "oc_used": ["OC1"], "oc_disabled": ["OC2"] },
+      { "pwm_pin": "PA2", "low_pin": "PA3", "timer": "TIM2", "oc_used": ["OC3"], "oc_disabled": ["OC4"] },
+      { "pwm_pin": "PA6", "low_pin": "PA7", "timer": "TIM3", "oc_used": ["OC1"], "oc_disabled": ["OC2"] },
+      { "pwm_pin": "PB0", "low_pin": "PB1", "timer": "TIM3", "oc_used": ["OC3"], "oc_disabled": ["OC4"] }
+    ],
+    "rules": [
+      "先 GPIO_Init 把恒低脚配成 GPIO_Mode_Out_PP 并 GPIO_ResetBits",
+      "再单独 GPIO_Init 把 PWM 脚配成 GPIO_Mode_AF_PP，顺序不能反，每脚只配一次",
+      "定时器只 TIM_OCxInit 真正出波形的通道，同一组另一半对应的 OC2/OC4 一律不初始化",
+      "两组的定时器不同时，TIM2 与 TIM3 分别初始化时基，参数可复用同一个结构体",
+      "若组里某脚属于 TIM3 而代码没使能 TIM3 时钟，它保持浮空输入，读到的 1V 左右是浮空值，不是故障"
+    ],
+    "expected_reading": "PWM 脚约 1.65V（1kHz 50%），恒低脚约 0V"
+  },
+  "pwm_standard_params": {
+    "frequency_1khz": { "psc": 71, "arr": 999 },
+    "duty_50_percent": 500,
+    "duty_formula": "duty = CCR / (ARR + 1) * 100%",
+    "measure_tip": "50% 占空比用万用表直流档应读到约 1.65V；逻辑分析仪量上升沿间隔应为 1.000ms"
+  },
+  "verified_pins": [
+    { "pin": "PA0", "timer": "TIM2", "channel": "CH1", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA1", "timer": "TIM2", "channel": "CH2", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA2", "timer": "TIM2", "channel": "CH3", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA3", "timer": "TIM2", "channel": "CH4", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA4", "timer": null, "channel": null, "remap": "none", "jtag_pin": false, "pwm_verified": false, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-011"], "note": "仅验证路 GPIO 翻转，未测 PWM" },
+    { "pin": "PA5", "timer": null, "channel": null, "remap": "none", "jtag_pin": false, "pwm_verified": false, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-011"], "note": "仅验证 GPIO 翻转，未测 PWM" },
+    { "pin": "PA6", "timer": "TIM3", "channel": "CH1", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA7", "timer": "TIM3", "channel": "CH2", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PA8", "timer": "TIM1", "channel": "CH1", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-007"], "note": "高级定时器，必须 TIM_CtrlPWMOutputs(TIM1, ENABLE)" },
+    { "pin": "PA9", "timer": "TIM1", "channel": "CH2", "remap": "none", "jtag_pin": false, "pwm_verified": false, "gpio_verified": false, "verified_date": null, "records": ["RC-007"], "note": "同属 TIM1，预期可用但未实测" },
+    { "pin": "PA10", "timer": "TIM1", "channel": "CH3", "remap": "none", "jtag_pin": false, "pwm_verified": false, "gpio_verified": false, "verified_date": null, "records": ["RC-007"], "note": "同属 TIM1，预期可用但未实测" },
+    { "pin": "PA11", "timer": "TIM1", "channel": "CH4", "remap": "none", "jtag_pin": false, "pwm_verified": false, "gpio_verified": false, "verified_date": null, "records": ["RC-007"], "note": "同属 TIM1，预期可用但未实测" },
+    { "pin": "PA15", "timer": "TIM2", "channel": "CH1", "remap": "GPIO_PartialRemap1_TIM2 或 GPIO_FullRemap_TIM2", "jtag_pin": true, "pwm_verified": false, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-002", "RC-006"], "note": "JTAG 的 JDI，必须先 GPIO_Remap_SWJ_JTAGDisable" },
+    { "pin": "PB0", "timer": "TIM3", "channel": "CH3", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-005", "RC-006", "RC-011"] },
+    { "pin": "PB1", "timer": "TIM3", "channel": "CH4", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-001", "RC-005", "RC-011"] },
+    { "pin": "PB3", "timer": "TIM2", "channel": "CH2", "remap": "GPIO_PartialRemap1_TIM2 或 GPIO_FullRemap_TIM2", "jtag_pin": true, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-002", "RC-006"], "note": "JTAG 的 JTDO；实测 1kHz/50% 正常" },
+    { "pin": "PB4", "timer": "TIM3", "channel": "CH1", "remap": "GPIO_PartialRemap_TIM3", "jtag_pin": true, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-002", "RC-006"], "note": "JTAG 的 NJTRST；实测 1kHz/50% 正常" },
+    { "pin": "PB5", "timer": "TIM3", "channel": "CH2", "remap": "GPIO_PartialRemap_TIM3", "jtag_pin": false, "pwm_verified": false, "gpio_verified": false, "verified_date": null, "records": ["RC-002", "RC-006"], "note": "随 TIM3 部分重映射一起生效，未单独实测" },
+    { "pin": "PB6", "timer": "TIM4", "channel": "CH1", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-009"], "note": "四路 PWM 全部实测正常，最省事的 PWM 组" },
+    { "pin": "PB7", "timer": "TIM4", "channel": "CH2", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-009"] },
+    { "pin": "PB8", "timer": "TIM4", "channel": "CH3", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-009"] },
+    { "pin": "PB9", "timer": "TIM4", "channel": "CH4", "remap": "none", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-009"] },
+    { "pin": "PB10", "timer": "TIM2", "channel": "CH3", "remap": "GPIO_FullRemap_TIM2", "jtag_pin": false, "pwm_verified": true, "gpio_verified": true, "verified_date": "2026-12-05", "records": ["RC-006"], "note": "实测 1kHz/50% 正常" },
+    { "pin": "PB11", "timer": "TIM2", "channel": "CH4", "remap": "GPIO_FullRemap_TIM2", "jtag_pin": false, "pwm_verified": false, "gpio_verified": false, "verified_date": null, "records": ["RC-006"], "note": "与 PB10 同组重映射，未单独实测" }
+  ],
+  "reserved_pins": [
+    { "pin": "PA13", "reason": "SWDIO，ST-Link 下载/调试必需，不可改作 GPIO", "records": ["RC-002"] },
+    { "pin": "PA14", "reason": "SWCLK，ST-Link 下载/调试必需，不可改作 GPIO", "records": ["RC-002"] },
+    { "pin": "PA13/PA14", "reason": "一旦调用 GPIO_Remap_SWJ_Disable 会永久失去下载能力，只能靠 BOOT0 拉高救砖", "records": ["RC-002"] }
+  ],
+  "timer_summary": [
+    { "timer": "TIM1", "bus": "APB2", "clock": "72MHz", "need_moe": true, "verified": true, "pins": ["PA8", "PA9", "PA10", "PA11"] },
+    { "timer": "TIM2", "bus": "APB1", "clock": "72MHz(定时器倍频)", "need_moe": false, "verified": true, "pins": ["PA0", "PA1", "PA2", "PA3"], "remap_pins": ["PA15", "PB3", "PB10", "PB11"] },
+    { "timer": "TIM3", "bus": "APB1", "clock": "72MHz(定时器倍频)", "need_moe": false, "verified": true, "pins": ["PA6", "PA7", "PB0", "PB1"], "remap_pins": ["PB4", "PB5"] },
+    { "timer": "TIM4", "bus": "APB1", "clock": "72MHz(定时器倍频)", "need_moe": false, "verified": true, "pins": ["PB6", "PB7", "PB8", "PB9"] }
+  ],
+  "records_index": [
+    { "id": "RC-001", "keyword": ["PB0", "PB1", "引脚编号混淆"], "summary": "GPIO_Pin_1 是 PB1 不是 PB0" },
+    { "id": "RC-002", "keyword": ["JTAG", "SWJ", "PA15", "PB3", "PB4", "NJTRST", "JTDO", "无法控制引脚"], "summary": "PA15/PB3/PB4 默认是 JTAG 脚，需 GPIO_Remap_SWJ_JTAGDisable" },
+    { "id": "RC-003", "keyword": ["浮空", "读数异常", "0.5V", "1V", "1.6V", "万用表"], "summary": "浮空输入的高阻读数无意义，不作为判据" },
+    { "id": "RC-004", "keyword": ["晶振", "HSE", "HSI", "时钟配置", "SystemInit", "72MHz"], "summary": "时钟由 SystemInit 自动配置，无外部晶振也能跑" },
+    { "id": "RC-005", "keyword": ["PWM无输出", "配置被覆盖", "Out_PP", "AF_PP", "初始化顺序", "寄存器正确但引脚没波形"], "summary": "后配的普通 GPIO 输出覆盖了 AF 复用配置（核心坑）" },
+    { "id": "RC-006", "keyword": ["重映射", "Remap", "TIM2", "TIM3", "通道跑偏", "默认引脚测不到"], "summary": "开了重映射后通道不在默认引脚（核心坑）" },
+    { "id": "RC-007", "keyword": ["TIM1", "高级定时器", "MOE", "TIM_CtrlPWMOutputs", "无输出"], "summary": "TIM1 必须使能主输出 MOE" },
+    { "id": "RC-008", "keyword": ["占空比", "频率换算", "1kHz", "1.65V", "逻辑分析仪", "判读"], "summary": "PSC/ARR/CCR 换算与测量判读标准" },
+    { "id": "RC-009", "keyword": ["呼吸灯", "渐亮渐暗", "TIM_SetCompare"], "summary": "呼吸灯的步进写法" },
+    { "id": "RC-010", "keyword": ["Keil", "断点", "Watch", "Locals", "调试报错"], "summary": "6 个硬件断点上限、全局变量看 Watch" },
+    { "id": "RC-011", "keyword": ["结论", "硬件是否损坏", "坏脚", "占用"], "summary": "硬件完好，全部为软件配置问题" },
+    { "id": "RC-012", "keyword": ["分组", "一脚PWM一脚低电平", "PA6", "PA7", "PB0", "PB1", "TIM3未配置", "1V", "只开OC1和OC3"], "summary": "分组输出正确写法：先配恒低脚再配PWM脚，定时器只初始化要出波形的OC通道" }
+  ]
+}

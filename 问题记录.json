@@ -1,0 +1,150 @@
+{
+  "meta": {
+    "title": "STM32F103 标准库调试问题记录",
+    "project": "watch_aht11 / demo0",
+    "chip": "STM32F103 (中容量, STM32F10X_MD)",
+    "library": "STM32 标准外设库 V3.5.1",
+    "toolchain": "Keil MDK ARMCC V5.06 update 5",
+    "debugger": "ST-Link (SWD)",
+    "created": "2026-12-05T18:23:30+08:00",
+    "updated": "2026-12-05T18:23:30+08:00",
+    "conclusion": "全部问题均为软件配置顺序与重映射使用错误，硬件（芯片、引脚、外设）未损坏"
+  },
+  "records": [
+    {
+      "id": "RC-001",
+      "time": "2026-12-05",
+      "title": "把 PB1 当成 PB0，PB0 从未初始化",
+      "symptom": "想让 PB0 输出高电平，实际量 PB0 无高电平，PB1 才是高电平",
+      "category": "software",
+      "root_cause": "代码写的是 GPIO_Pin_1，对应 PB1；PB0 没有出现在任何 GPIO_Init 中，保持复位默认的浮空输入状态",
+      "solution": "GPIO_Pin_x 与 PxN 严格一一对应，要操作 PB0 必须写 GPIO_Pin_0，同时 GPIO_SetBits/GPIO_ResetBits 的位也要同步改",
+      "verified": true,
+      "related_pins": ["PB0", "PB1"]
+    },
+    {
+      "id": "RC-002",
+      "time": "2026-12-05",
+      "title": "PB3 / PB4 / PA15 被 JTAG 占用，配了 GPIO 也不受控",
+      "symptom": "PB3 配成推挽输出低电平，实测约 1V 且不随代码变化；PB4 一直是 3.3V",
+      "category": "software",
+      "root_cause": "复位后 SWJ 默认为 JTAG-DP 使能状态：PB3 = JTDO、PB4 = NJTRST（内部上拉，故读到 3.3V）、PA15 = JDI，这三个脚归调试口所有，普通 GPIO 配置不生效",
+      "solution": "使能 AFIO 时钟后调用 GPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE)，只关 JTAG、保留 SWD，ST-Link 下载不受影响；切勿用 GPIO_Remap_SWJ_Disable（连 SWD 一起关会导致无法下载）",
+      "verified": true,
+      "related_pins": ["PA15", "PB3", "PB4"]
+    },
+    {
+      "id": "RC-003",
+      "time": "2026-12-05",
+      "title": "浮空输入引脚的电压读数是无效值，不代表故障",
+      "symptom": "未配置的引脚量到 PB5=0.5V、PB6=0.9V、PB9=1.6V、PA0~PA3=0.1~0.2V 这类奇怪电压",
+      "category": "measurement",
+      "root_cause": "复位后未使用的引脚默认是浮空输入（高阻态），万用表 10MΩ 内阻读到的只是漏电流和空间耦合，随环境变化，没有意义",
+      "solution": "判断引脚好坏只看“配置成推挽输出后能否稳定输出 0V / 3.3V”，浮空读数一律不作为判据",
+      "verified": true,
+      "related_pins": ["PA0", "PA1", "PA2", "PA3", "PB5", "PB6", "PB9"]
+    },
+    {
+      "id": "RC-004",
+      "time": "2026-12-05",
+      "title": "不接外部晶振也能正常工作，时钟不需要自己配",
+      "symptom": "怀疑没有外部晶振导致程序不运行",
+      "category": "software",
+      "root_cause": "STM32F103 内部有 HSI 8MHz RC 振荡器，上电默认就用它做系统时钟；启动文件的 Reset_Handler 会在 main 之前调用 SystemInit()，HSE 起振失败时自动回退 HSI",
+      "solution": "标准库工程无需手写时钟配置。默认宏 SYSCLK_FREQ_72MHz 会在 HSE 正常时把主频配到 72MHz（AHB=72M、APB1=36M、APB2=72M、Flash 2 等待）；只有晶振不是 8MHz 或要特殊频率时才改 HSE_VALUE / SYSCLK_FREQ_xx",
+      "verified": true,
+      "related_pins": []
+    },
+    {
+      "id": "RC-005",
+      "time": "2026-12-05",
+      "title": "核心问题：后执行的普通 GPIO 输出配置覆盖了 PWM 复用配置",
+      "symptom": "定时器寄存器读回全部正确（TIM2->CR1=0x81、CCER=0x0100、CCR3=0x01F4、GPIOA->CRL 中 PA2 为 0xB 复用推挽），但引脚恒定低电平，逻辑分析仪看不到波形；同一颗芯片的 PA8（TIM1）却正常",
+      "category": "software",
+      "root_cause": "同一个引脚被配置了两次：先被 PWM 初始化成 GPIO_Mode_AF_PP，随后又被另一段 GPIO_Init 配成 GPIO_Mode_Out_PP 并 ResetBits，引脚改由 ODR 驱动，定时器的复用输出被顶掉；反过来如果先配普通输出再配 PWM 则正常。这类覆盖问题从寄存器上看“配置全对”，极难从现象判断",
+      "solution": "一个引脚在同一时刻只能有一个归属。要做 PWM 的脚必须从所有“拉低/拉高”的 GPIO 初始化列表中剔除，且该脚的最后一次 GPIO_Init 必须是 AF_PP；推荐顺序：使能时钟 → 关 JTAG（如需）→ 重映射（如需）→ 配置 AF_PP → 定时器时基 → OC 通道 → 使能定时器 → 之后再不要碰该脚的 GPIO 配置",
+      "code_example": "RCC_APB2PeriphClockCmd(RCC_APB2Periph_GPIOA|RCC_APB2Periph_AFIO, ENABLE);\r\nGPIO_PinRemapConfig(GPIO_Remap_SWJ_JTAGDisable, ENABLE);\r\ng.GPIO_Pin=GPIO_Pin_0|GPIO_Pin_1|GPIO_Pin_2|GPIO_Pin_3;\r\ng.GPIO_Mode=GPIO_Mode_AF_PP; g.GPIO_Speed=GPIO_Speed_50MHz;\r\nGPIO_Init(GPIOA,&g);   /* 之后不要再对 PA0~PA3 调用 GPIO_Init 成 Out_PP */\r\nRCC_APB1PeriphClockCmd(RCC_APB1Periph_TIM2, ENABLE);\r\nTIM_TimeBaseStructInit(&t); t.TIM_Prescaler=71; t.TIM_Period=999;\r\nTIM_TimeBaseInit(TIM2,&t);\r\nTIM_OCStructInit(&oc); oc.TIM_OCMode=TIM_OCMode_PWM1; oc.TIM_OutputState=TIM_OutputState_Enable;\r\noc.TIM_Pulse=500; oc.TIM_OCPolarity=TIM_OCPolarity_High;\r\nTIM_OC1Init(TIM2,&oc); TIM_OC2Init(TIM2,&oc); TIM_OC3Init(TIM2,&oc); TIM_OC4Init(TIM2,&oc);\r\nTIM_ARRPreloadConfig(TIM2,ENABLE); TIM_Cmd(TIM2,ENABLE);",
+      "verified": true,
+      "related_pins": ["PA0", "PA1", "PA2", "PA3", "PA6", "PA7", "PB0", "PB1"]
+    },
+    {
+      "id": "RC-006",
+      "time": "2026-12-05",
+      "title": "核心问题：打开了定时器重映射，通道已不在默认引脚上",
+      "symptom": "在 PA0~PA3、PA6/PA7、PB0/PB1 上测不到 PWM，误判为这些引脚在板子上被占用或损坏",
+      "category": "software",
+      "root_cause": "工程中调用了 GPIO_PinRemapConfig(GPIO_FullRemap_TIM2, ENABLE) 和 GPIO_PartialRemap_TIM3，TIM2 通道被移到 PA15/PB3/PB10/PB11，TIM3 通道被移到 PB4/PB5/PB0/PB1，默认引脚上自然没有波形",
+      "solution": "使用默认引脚时不要打开重映射；重映射是整组生效（例如 TIM3 部分重映射会同时把 CH3/CH4 移到 PB0/PB1），不存在只挪某一个通道的用法。反过来说，需要 PA15/PB3/PB4/PB5 出 PWM 时，必须先做对应重映射，并先关闭 JTAG",
+      "verified": true,
+      "related_pins": ["PA0", "PA1", "PA2", "PA3", "PA6", "PA7", "PB0", "PB1", "PA15", "PB3", "PB4", "PB5", "PB10", "PB11"]
+    },
+    {
+      "id": "RC-007",
+      "time": "2026-12-05",
+      "title": "TIM1 是高级定时器，必须使能主输出 MOE",
+      "symptom": "TIM1 通道全部配置完成但引脚无输出",
+      "category": "software",
+      "root_cause": "高级定时器 TIM1/TIM8 的 BDTR.MOE 位默认关闭，通道使能后输出仍被封锁",
+      "solution": "在 TIM_Cmd 之前调用 TIM_CtrlPWMOutputs(TIM1, ENABLE)；TIM_TimeBaseInit 时 TIM_RepetitionCounter 必须显式赋值（TIM_TimeBaseStructInit 会给 0，但手填结构体时容易漏）",
+      "verified": true,
+      "related_pins": ["PA8", "PA9", "PA10", "PA11"]
+    },
+    {
+      "id": "RC-008",
+      "time": "2026-12-05",
+      "title": "PWM 参数换算与测量判读方法",
+      "symptom": "无法判断波形到底有没有输出，万用表和分析仪读数互相矛盾",
+      "category": "method",
+      "root_cause": "没有固定换算基准；分析仪默认判决门限约 1.65V，引脚峰值不足时会被读成恒定低；万用表直流档读到的是平均电压",
+      "solution": "标准配方：PSC=71、ARR=999 得到 1kHz（72MHz/72/1000）；CCR=500 即 50%。万用表直流档测 50% 占空比应读到约 1.65V，测 0% 为 0V、100% 为 3.3V。逻辑分析仪直接量两个上升沿间隔，正常为 1.000ms，高电平 500us。分析仪要确认共地、门限设 3.3V TTL、触发设为立即采样",
+      "verified": true,
+      "related_pins": []
+    },
+    {
+      "id": "RC-009",
+      "time": "2026-12-05",
+      "title": "呼吸灯的写法",
+      "symptom": "需要 LED 渐亮渐暗而不是固定占空比",
+      "category": "software",
+      "root_cause": "固定 CCR 只能得到固定亮度",
+      "solution": "保持 ARR/PSC 不变（频率恒定不闪烁），在 while 循环里用 TIM_SetCompareX 逐步修改 CCR：从 0 到 ARR 再回到 0，每步配一个软件延时。想更细腻就减小步长，想更快就减小延时；共阳 LED 把 TIM_OCPolarity 改成 Low 即可反向",
+      "code_example": "for (duty = 0; duty <= 1000; duty += 10) { TIM_SetCompare1(TIM4, duty); Delay_ms(15); }\r\nfor (duty = 1000; duty > 0; duty -= 10)  { TIM_SetCompare1(TIM4, duty); Delay_ms(15); }",
+      "verified": true,
+      "related_pins": ["PB6", "PB7", "PB8", "PB9"]
+    },
+    {
+      "id": "RC-010",
+      "time": "2026-12-05",
+      "title": "Keil 在线调试的注意事项",
+      "symptom": "报错 This target device does not support all the defined breakpoints；Locals 里看不到想看的变量",
+      "category": "method",
+      "root_cause": "Cortex-M3 只有 6 个硬件断点比较器（Flash 代码不能打软件断点），超过 6 个即报错；Locals 窗口只显示局部变量，全局变量不在其中；断点停在 while 开头时，循环体内的赋值尚未执行，看到的快照是旧值",
+      "solution": "Ctrl+B 打开断点列表 Kill All 后只保留一个断点；全局变量在 Watch 窗口手动输入变量名查看，或改成局部变量；想看循环内更新的值，就把断点挪到赋值那一行",
+      "verified": true,
+      "related_pins": []
+    },
+    {
+      "id": "RC-011",
+      "time": "2026-12-05",
+      "title": "最终结论：硬件完好，全部问题来自软件配置",
+      "symptom": "曾判断 PA0~PA3、PA6/PA7、PB0/PB1 等 8 个引脚在板上被占用、甚至怀疑芯片引脚损坏",
+      "category": "conclusion",
+      "root_cause": "早期测试代码同时存在两个错误：把要输出 PWM 的脚又配成了普通推挽低电平（RC-005），以及在测默认引脚时打开了定时器重映射（RC-006），两个问题叠加，导致出现“定时器正常、引脚没波形”的假象",
+      "solution": "修正配置顺序并去掉多余重映射后：PA0~PA7、PB0/PB1 八路 GPIO 翻转全部正常，同样八路 PWM 1kHz/50% 全部正常输出；重映射脚 PB3、PB4、PB10 也正常输出 1kHz/50%；TIM4（PB6~PB9）与 TIM1（PA8）始终正常。结论：不存在引脚损坏或定时器外设损坏，无需更换硬件",
+      "verified": true,
+      "related_pins": ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5", "PA6", "PA7", "PB0", "PB1", "PB3", "PB4", "PB10"]
+    },
+    {
+      "id": "RC-012",
+      "time": "2026-12-05",
+      "title": "分组输出：同一组里一脚 PWM 一脚恒低的正确写法",
+      "symptom": "需求是 PA0/PA1 一组、PA2/PA3 一组、PA6/PA7 一组、PB0/PB1 一组，每组一脚出 PWM、另一脚保持低电平。表现为：PA0~PA3 正常出 1.65V，而 PA6/PA7/PB0/PB1 四脚全部只有 1V 左右、没有 PWM",
+      "category": "solution",
+      "root_cause": "两点：①PA6/PA7/PB0/PB1 属于 TIM3，当时代码只配了 TIM2，这四个脚压根没被初始化，停在复位默认的浮空输入，读到的 1V 是浮空高阻值，不是故障（同 RC-003）；②同一组的两脚往往同属一个定时器（PA0/PA1 = TIM2 的 CH1/CH2，PA6/PA7 = TIM3 的 CH1/CH2），如果把这组四个通道全开了 OCxInit，再把其中一脚配成普通低电平，就会出现复用输出与普通输出互相覆盖（同 RC-005）",
+      "solution": "按分组写：先把要恒低的脚 GPIO_Init 成 GPIO_Mode_Out_PP 并 GPIO_ResetBits；再单独 GPIO_Init 把要出 PWM 的脚配成 GPIO_Mode_AF_PP（每脚只配一次，顺序不能反）；定时器只初始化真正出波形的通道，本例 TIM2 只 TIM_OC1Init + TIM_OC3Init，TIM3 同样只开 OC1 和 OC3，CH2/CH4 完全不初始化。实测 PA0/PA2/PA6/PB0 约 1.65V，PA1/PA3/PA7/PB1 约 0V，全部符合预期",
+      "verified": true,
+      "related_pins": ["PA0", "PA1", "PA2", "PA3", "PA6", "PA7", "PB0", "PB1"],
+      "code_example": "可用代码示例.json 中的 EX-011"
+    }
+  ]
+}
